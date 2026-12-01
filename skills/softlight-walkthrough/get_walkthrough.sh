@@ -6,8 +6,7 @@
 #
 #   (no flag)  print the /demo/ link if it's published, else exit 1
 #   --wait     poll until it's published, for at most SECONDS (default 900)
-#   --watch    follow the review until it completes or the pull request merges or closes, for at
-#              most SECONDS (default 3600), one line per event:
+#   --watch    follow the review for at most SECONDS (default 3600), one line per event:
 #                ready: <url>
 #                commit: <sha>
 #                issue: [P0|P1|P2 ][<device> ]— <check>[ — <finding>] (on <sha>)
@@ -164,7 +163,7 @@ not_ready_reason=""
 deadline=$((SECONDS + wait_seconds))
 until link_from_check_run || link_from_status; do
   if ((SECONDS + POLL_SECONDS > deadline)); then
-    ((wait_seconds == 0)) || not_yet "${not_ready_reason}; still not published after ${wait_seconds}s, so stop here: Softlight may not film this pull request"
+    ((wait_seconds == 0)) || not_yet "${not_ready_reason}; still not published after ${wait_seconds}s, and Softlight may not film this pull request"
     not_yet "${not_ready_reason}; run this again with --wait to wait for the video"
   fi
   sleep "${POLL_SECONDS}"
@@ -385,9 +384,8 @@ while :; do
     run_concluded=true
   fi
 
-  # A merged or closed pull request ends the watch at once, whatever the review is still doing.
-  if ${pr_finished} || { [[ ${state} == ready && ${title} != *Superseded* ]] && ${run_concluded} \
-    && ! ${newer_push_pending} && ((failed_page_reads == 0)) && ! ${still_running}; }; then
+  if [[ ${state} == ready && ${title} != *Superseded* ]] && ${run_concluded} && ! ${newer_push_pending} \
+    && ((failed_page_reads == 0)) && { ! ${still_running} || ${pr_finished}; }; then
     case "${issues}" in
       0) summary="no issues found" ;;
       1) summary="1 issue found" ;;
@@ -399,20 +397,22 @@ while :; do
 
     if [[ ${title} == *Waiting* ]]; then
       finished "stopped: Softlight is waiting until the pull request is ready for review"
-    elif ${pr_finished} && { ${still_running} || ! ${run_concluded} || [[ ${title} == *Interrupted* ]]; }; then
-      finished "stopped: the pull request ${pr_state} before the checks finished; ${so_far}"
+    elif [[ ${title} == *Interrupted* && ${pr_state} == merged ]]; then
+      finished "stopped: the pull request merged before the checks finished; ${so_far}"
     elif [[ ${title} == *Interrupted* ]]; then
       finished "stopped: Softlight was interrupted before the checks finished; ${so_far}"
     elif [[ -n ${conclusion} && ${conclusion} != success && ${conclusion} != neutral ]] \
       && [[ ! ${title} =~ Complete|Not\ Needed|Up\ to\ Date ]]; then
       finished "stopped: ${title:-Softlight stopped before the checks finished}; ${so_far}"
+    elif ${still_running}; then
+      finished "stopped: the pull request ${pr_state} before the checks finished; ${so_far}"
     fi
     echo "complete: ${summary}, ${tally}${commit:+ (on ${commit})}"
     exit 0
   fi
 
   if ((SECONDS + POLL_SECONDS > deadline)); then
-    not_yet "running: the review is still running after ${wait_seconds}s, so stop here unless you're asked to keep watching"
+    not_yet "running: the review is still running after ${wait_seconds}s, so its results will be on the share page"
   fi
   sleep "${POLL_SECONDS}"
 done
