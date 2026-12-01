@@ -4,23 +4,25 @@
 #
 #   get_walkthrough.sh [--wait[=SECONDS] | --watch[=SECONDS]] <PR URL | owner/repo#number | number>
 #
-#   (no flag)  print the /demo/ link if it's published, else exit 1
+#   (no flag)  print the /demo/ link if it's published, else exit at once
 #   --wait     poll until it's published, for at most SECONDS (default 900)
 #   --watch    follow the review for at most SECONDS (default 3600), one line per event:
 #                ready: <url>
 #                commit: <sha>
 #                issue: [P0|P1|P2 ][<device> ]— <check>[ — <finding>] (on <sha>)
 #                complete: <N> issues found, <P> of <M> checks passed[ (<K> not offered on a device, counted as passed)] (on <sha>)
+#              and, when it ends any other way, the closing "<state>: <why>" line
 #
 # A bare number is read against the checkout's origin remote.
 #
 # Exit status:
 #   0  the link is on stdout (with --watch: the review completed), or nothing more is coming:
-#      stdout has no link (with --watch: no complete: line) and stderr is "<state>: <why>", with
-#      state one of none, merged, video_only or stopped
-#   1  not there yet; stderr is "<state>: <why>", with state one of queued, indexing, running or
-#      unknown
-#   2  bad input, a pull request Softlight can't see, or Softlight unreachable
+#      no link (with --watch: no complete: line) and a closing "<state>: <why>" line, with state
+#      one of none, merged, video_only or stopped
+#   1  not there yet; the closing line's state is one of queued, indexing, running or unknown
+#   2  bad input, a pull request Softlight can't see, or Softlight unreachable; stderr says which
+#
+# The closing line is on stderr, or with --watch on stdout after the event lines.
 #
 # Requires curl, jq and awk; reads the check run with gh when it's signed in.
 
@@ -37,15 +39,21 @@ die() {
   exit 2
 }
 
+# A closing "<state>: <why>" line. With --watch it is one more event on stdout, where a reader of
+# the printed lines sees it; otherwise it goes to stderr, so stdout only ever holds the link.
+closing_line() {
+  if ${watch}; then echo "$*"; else echo "$*" >&2; fi
+}
+
 # Not there yet: the video or the review may still come.
 not_yet() {
-  echo "$*" >&2
+  closing_line "$*"
   exit 1
 }
 
 # Nothing more is coming, so there is nothing to wait for or run again: not a failure.
 finished() {
-  echo "$*" >&2
+  closing_line "$*"
   exit 0
 }
 
@@ -393,7 +401,10 @@ while :; do
     esac
     tally="${passed} of $((passed + issues)) checks passed"
     ((not_offered == 0)) || tally+=" (${not_offered} not offered on a device, counted as passed)"
-    so_far="${summary} in the $((passed + issues)) checks that finished"
+    case "$((passed + issues))" in
+      1) so_far="${summary} in the 1 check that finished" ;;
+      *) so_far="${summary} in the $((passed + issues)) checks that finished" ;;
+    esac
 
     if [[ ${title} == *Waiting* ]]; then
       finished "stopped: Softlight is waiting until the pull request is ready for review"

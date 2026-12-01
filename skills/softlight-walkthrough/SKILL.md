@@ -75,7 +75,8 @@ flags first: it prints the link at once if it's published.
 2. Right away, tell the user the PR link and that you'll send the walkthrough link and what
    Softlight finds. Don't hold this message for the link. Say it once: later messages about other
    things don't repeat that you're still waiting on Softlight.
-3. Act on each line the moment it arrives. When the script exits, see [When it ends](#when-it-ends).
+3. Act on each line the moment it arrives. A last line that isn't `complete:` is the script's
+   closing line: see [When it ends](#when-it-ends).
 
 ```text
 ready: https://app.softlight.com/demo/acme/web/pr123/AbCdEfGhIjKl
@@ -117,7 +118,8 @@ ones worth fixing, and say if the merge cut the checks short.
 
 ## When it ends
 
-When there's no link or `complete:` line to print, stderr is one line, `<state>: <why>`.
+When there's no link or `complete:` line to print, the script closes with one line,
+`<state>: <why>`: on stderr, or with `--watch` on stdout as its last line.
 
 Exit `0` with a link on stdout (with `--watch`, a `complete:` line) is success. Exit `0` without one
 means nothing more is coming. It isn't a failure: don't run the script again, and close out what you
