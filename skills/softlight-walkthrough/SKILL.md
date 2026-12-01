@@ -62,6 +62,12 @@ The walkthrough is published about five minutes after the PR opens.
 4. If it ends any other way, say nothing and don't run it again. Softlight didn't film the PR, or
    the PR merged first, or the video is late. The user can ask for the link later.
 
+Some harnesses kill a background command when your turn ends or the machine goes idle, and it then
+looks pending forever. Don't hold your turn to keep it alive, and never take a quiet run to mean
+Softlight is still working. Instead, if you haven't sent the link and you're writing to the user
+about this PR again anyway (CI finished, a review came in, it merged), run the script once with no
+flags first: it prints the link at once if it's published.
+
 If you can't run anything in the background, run the script once with no flags right before you
 report: send the link if it prints one, and move on if it doesn't.
 
