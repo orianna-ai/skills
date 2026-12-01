@@ -1,75 +1,85 @@
 ---
 name: softlight-walkthrough
 description: >-
-  Use right after you open or push to a pull request in a repository Softlight reviews
-  (softlight[bot] comments on its PRs), even if you were only asked to put up a PR: opening it is
-  not the end of the task. Also use it, instead of building or screenshotting the app, whenever
-  someone asks to see or demo a PR's change, for its Softlight walkthrough, video or link, or what
-  Softlight found. Gets the walkthrough link and follows the review.
+  Use right after you open a pull request that changes what users see, in a repository Softlight
+  reviews (softlight[bot] comments on its PRs): fetches the walkthrough link in the background and
+  passes it on, without waiting on the review. Also use it, instead of building or screenshotting
+  the app, whenever someone asks to see or demo a PR's change, for its Softlight walkthrough, video
+  or link, or what Softlight found.
 ---
 
 # softlight-walkthrough
 
-Softlight films a walkthrough of each pull request, publishes it on a share page
-(`https://app.softlight.com/demo/<owner>/<repo>/pr<number>/<token>`), then runs checks on it on each
-device (desktop, tablet, phone). The token is random: get the link from `get_walkthrough.sh` in this
-skill's directory, never build it.
+Softlight films a walkthrough of each pull request that changes what users see, publishes it on a
+share page (`https://app.softlight.com/demo/<owner>/<repo>/pr<number>/<token>`), then runs checks on
+it on each device (desktop, tablet, phone). The token is random: get the link from
+`get_walkthrough.sh` in this skill's directory, never build it.
+
+**Never wait on Softlight.** Softlight never blocks a merge and neither do you: don't hold your
+turn, a merge or any other work for the link or the review. Everything here runs in the background
+or returns at once. If a background run doesn't outlive your turn, let it go.
 
 **Only share the `/demo/...` link.** Never pass on a waiting page
 (`app.softlight.com/api/softlight/walkthrough/...` or `app.softlight.com/v/...`), even when
-Softlight's own PR comment or check links one: say the review has started and the link is coming.
-Paste the link bare, on its own line.
+Softlight's own PR comment or check links one. Paste the link bare, on its own line.
 
-**Send the link the moment you have it.** Whenever a `/demo/...` link reaches you (a `ready:` line,
-the URL `--wait` or a plain run prints, or the check run), send it to the user before you do
-anything else, including starting another run.
+**Speak only when you have something.** Don't tell the user you're waiting on Softlight, that a link
+is coming or that a review is still running, and don't repeat any of that in later messages. The
+link, an issue, or the answer to a question they asked are worth a message; nothing else is.
 
 **"The user" is whoever you report to:** the person who gave you the task, or the session your
 instructions say to report to (a driver, orchestrator or parent agent). In that case nobody reads
-your own chat, so send every update there the way you send your report (for example
+your own chat, so send the link there the way you send your report (for example
 `conductor message create --session <id>`).
 
 ## What to do
 
-| Situation                                                     | Do                                                                        |
-| ------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| You just opened or pushed to a PR, or were asked to follow it | [Watch the review](#watch-the-review) in the background.                  |
-| Someone wants to see a PR's change, or asks for its link      | Run `get_walkthrough.sh <pr>` and hand over the link it prints.           |
-| You pushed again while a watch on that PR is still running    | Leave it: it follows the review onto the new commit. Don't start another. |
+| Situation                                                 | Do                                                                    |
+| --------------------------------------------------------- | --------------------------------------------------------------------- |
+| You just opened a PR that changes what users see          | [Fetch the link](#fetch-the-link) in the background, once.            |
+| You just opened a PR that changes nothing users see       | Nothing. Softlight doesn't film it.                                   |
+| You pushed again to a PR                                  | Nothing. The link stays the same and the page follows the new commit. |
+| Someone wants to see a PR's change, or asks for its link  | Run `get_walkthrough.sh <pr>` and hand over the link it prints.       |
+| Someone asks what Softlight found, or to follow a review  | [Follow the review](#follow-the-review).                              |
+| The PR merged or closed while something was still running | Nothing. It ends by itself; don't start anything new.                 |
+
+A PR changes what users see when its diff touches the product's interface: pages, components,
+styles, copy, or what an endpoint returns to them. Backend-only, infrastructure, test, CI and
+documentation changes don't.
 
 `<pr>` is `https://github.com/acme/web/pull/123`, `acme/web#123`, or `123` inside a checkout of
 `acme/web`. Pass the URL or `owner/repo#number` whenever you have it, as you do right after opening
 the PR: a bare number depends on reading the checkout's remote.
 
-## Watch the review
+## Fetch the link
 
-The walkthrough is published about five minutes after a push; the checks take half an hour or more
-after that. Never run the watch in the foreground. If your tool times out background commands, give
-each run a timeout longer than its `--wait` or `--watch` seconds (900 and 3600 by default): a run
-killed early never prints its result.
+The walkthrough is published about five minutes after the PR opens.
 
-First, how does a command's output reach you?
+1. Start `<skill dir>/get_walkthrough.sh --wait <pr>` in the background. If your tool times out
+   background commands, give it more than the 900 seconds `--wait` polls for.
+2. Finish your turn as you would have without it. Don't mention the run.
+3. If it prints a link, send it: "Softlight walkthrough:" and the link on its own line.
+4. If it ends any other way, say nothing and don't run it again. Softlight didn't film the PR, or
+   the PR merged first, or the video is late. The user can ask for the link later.
 
-- **Each printed line, while it runs** (in Claude Code, the Monitor tool): follow the steps below.
-- **Only when a background command exits** (a background command or subagent that returns the exit
-  code, stdout and stderr): tell the user as in step 2, then run `--wait <pr>`. It prints the bare
-  link, with no `ready:` prefix: send it the moment it returns, before you start anything else,
-  `--watch` included. Only then run `--watch <pr>`, and report its issues and completion when it
-  exits. If `--wait` runs out first, say the link is coming and start `--watch` anyway: it waits for
-  the link itself and prints `ready:` when it appears.
-- **You can't run anything in the background:** run the script once without flags and give the link,
-  or say the video is still being made and offer to fetch it later.
+If you can't run anything in the background, run the script once with no flags right before you
+report: send the link if it prints one, and move on if it doesn't.
 
-If your harness can kill a background command once your turn ends or the machine goes idle, keep the
-run alive by waiting on it the way the harness provides (for example, registering a wait on the
-operation) before you end your turn. Never take a run that has gone quiet to mean it's still
-waiting. Before you report on the review, run the script once with no flags: it prints the link at
-once if it's published.
+## Follow the review
 
-1. Start `<skill dir>/get_walkthrough.sh --watch <pr>` so each line reaches you as it's printed.
-2. Right away, tell the user the PR link and that you'll send the walkthrough link and what
-   Softlight finds. Don't hold this message for the link.
-3. Act on each line the moment it arrives. When the script exits, see [When it ends](#when-it-ends).
+Only when someone asks what Softlight found or asks you to follow the review. The checks take half
+an hour or more after the link is published, so run this in the background too.
+
+How does a command's output reach you?
+
+- **Each printed line, while it runs** (in Claude Code, the Monitor tool): start
+  `<skill dir>/get_walkthrough.sh --watch <pr>` and act on each line as it arrives.
+- **Only when a background command exits:** start the same command in the background and report what
+  it printed when it exits.
+- **You can't run anything in the background:** run the script once with no flags, give the link,
+  and say the review's results are on that page.
+
+Give the run a timeout longer than the 3600 seconds `--watch` follows for.
 
 ```text
 ready: https://app.softlight.com/demo/acme/web/pr123/AbCdEfGhIjKl
@@ -81,15 +91,20 @@ issue: P1 phone — Opening an empty cart — Empty cart shows a blank page (on 
 complete: 1 issue found, 17 of 18 checks passed (2 not offered on a device, counted as passed) (on 9f8e7d6)
 ```
 
-| Line                                                       | Tell the user                                                                                 |
-| ---------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| `ready: <url>`                                             | Immediately, before anything else: the walkthrough is ready, with the URL on its own line.    |
-| `commit: <sha>`                                            | Nothing the first time. After a push: Softlight has moved on to the new commit.               |
-| `issue: [level ][device ]— <check>[ — <issue>] (on <sha>)` | The issue (lead with it), the device, the level (`P0` is worst) and the commit.               |
-| `complete: <...> (on <sha>)`                               | The review is complete, how many issues and checks passed on that commit, and the link again. |
+| Line                                                       | Tell the user                                                                   |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `ready: <url>`                                             | The link, on its own line, unless you already sent it.                          |
+| `commit: <sha>`                                            | Nothing.                                                                        |
+| `issue: [level ][device ]— <check>[ — <issue>] (on <sha>)` | The issue (lead with it), the device, the level (`P0` is worst) and the commit. |
+| `complete: <...> (on <sha>)`                               | What they asked for: how many issues and checks passed on that commit.          |
 
 Each issue is printed once per commit, check and device. A page that films one device leaves the
 device out.
+
+The watch ends by itself when the review completes, when the PR merges or closes, or when its time
+runs out. Don't restart it, and don't keep it going past a merge: the code has shipped. If it ends
+without a `complete:` line, tell the user once, in one line, what it found before then, since they
+asked.
 
 ### Reporting what it finds
 
@@ -103,26 +118,29 @@ device out.
   `N/M UX checks passed` is lower by the "not offered" number in the `complete:` line; that's
   expected, don't report it.
 
-### When the PR merges mid-review
-
-Keep the watch running. A merge doesn't end Softlight's review, even if the PR-activity system
-unsubscribes you. Report what it finds as follow-ups on shipped code, offer a follow-up PR for the
-ones worth fixing, and say if the merge cut the checks short.
-
 ## When it ends
 
-Exit `0` is success: the link on stdout, or with `--watch`, a `complete:` line. Exit `1` means
-there's no walkthrough or result (yet); stderr is one line, `<state>: <why>`:
+stderr is one line, `<state>: <why>`, whenever there's no link or `complete:` line to print.
 
-| State                           | Means                                                             | Do                                                                                    |
-| ------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `queued`, `indexing`, `running` | The video or the review isn't done yet (or the wait ran out).     | Say it's on its way and offer to keep watching. Don't restart a watch on your own.    |
-| `stopped`                       | The review ended without finishing its checks.                    | Say so in its words, with what it found before then.                                  |
-| `merged`, `none`                | No walkthrough: the PR merged first, or Softlight didn't film it. | Say nothing unless the user asked to see the change; then say there's no walkthrough. |
-| `video_only`                    | The video is in the PR description; there's no share page.        | Point the user to the PR description.                                                 |
-| `unknown`                       | Softlight couldn't say just now.                                  | Run it again in a few seconds.                                                        |
+Exit `0` with no link (or, with `--watch`, no `complete:` line) means nothing more is coming. It
+isn't a failure: don't run it again.
+
+| State        | Means                                                           | Do                                                               |
+| ------------ | --------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `none`       | Softlight didn't film this PR.                                  | Nothing, unless the user asked: then say there's no walkthrough. |
+| `merged`     | The PR merged before the video was recorded.                    | The same.                                                        |
+| `video_only` | The video is in the PR description; there's no share page.      | If the user asked, point them to the PR description.             |
+| `stopped`    | The review ended early, usually because the PR merged or closed | If the user asked what it found, say so in its words.            |
+
+Exit `1` means it isn't there yet:
+
+| State                           | Means                                               | Do                                                             |
+| ------------------------------- | --------------------------------------------------- | -------------------------------------------------------------- |
+| `queued`, `indexing`, `running` | The video or the review isn't done, or time ran out | Stop there. Run it again only if the user asks you to.         |
+| `unknown`                       | Softlight couldn't say just now.                    | If the user is waiting on an answer, run it once more; else no |
 
 Exit `2` means bad input, a PR Softlight can't see, or Softlight unreachable; stderr says which.
+Mention it only if the user asked for the link or the review.
 
 - It couldn't tell the repository from a bare number, or Softlight can't see the PR: run it again
   with `owner/repo#number`.
@@ -132,7 +150,7 @@ Exit `2` means bad input, a PR Softlight can't see, or Softlight unreachable; st
 ## Reference
 
 ```bash
-<skill dir>/get_walkthrough.sh <pr>              # the link if it's published, else exit 1 at once
+<skill dir>/get_walkthrough.sh <pr>              # the link if it's published, else exit at once
 <skill dir>/get_walkthrough.sh --wait <pr>       # poll for the link, up to 15 minutes (--wait=SECONDS)
 <skill dir>/get_walkthrough.sh --watch <pr>      # follow the review, up to an hour (--watch=SECONDS)
 ```
@@ -147,4 +165,4 @@ Needs `curl`, `jq` and `awk`; also reads the PR's checks with `gh` when it's sig
    waiting link; don't give that out.
 2. `curl -sS https://app.softlight.com/api/softlight/walkthrough/<owner>/<repo>/<number>/status`
    returns `{"state": "ready", "url": "https://app.softlight.com/demo/...", ...}` once published;
-   any other state is one in the table above. A `401` means the repository is behind sign-in.
+   any other state is one in the tables above. A `401` means the repository is behind sign-in.

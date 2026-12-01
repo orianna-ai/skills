@@ -6,7 +6,8 @@
 #
 #   (no flag)  print the /demo/ link if it's published, else exit 1
 #   --wait     poll until it's published, for at most SECONDS (default 900)
-#   --watch    follow the review for at most SECONDS (default 3600), one line per event:
+#   --watch    follow the review until it completes or the pull request merges or closes, for at
+#              most SECONDS (default 3600), one line per event:
 #                ready: <url>
 #                commit: <sha>
 #                issue: [P0|P1|P2 ][<device> ]— <check>[ — <finding>] (on <sha>)
@@ -15,9 +16,11 @@
 # A bare number is read against the checkout's origin remote.
 #
 # Exit status:
-#   0  the link is on stdout (with --watch: the review completed)
-#   1  no walkthrough or result yet; stderr is "<state>: <why>", with state one of queued,
-#      indexing, running, video_only, merged, none, unknown or stopped
+#   0  the link is on stdout (with --watch: the review completed), or nothing more is coming:
+#      stdout has no link (with --watch: no complete: line) and stderr is "<state>: <why>", with
+#      state one of none, merged, video_only or stopped
+#   1  not there yet; stderr is "<state>: <why>", with state one of queued, indexing, running or
+#      unknown
 #   2  bad input, a pull request Softlight can't see, or Softlight unreachable
 #
 # Requires curl, jq and awk; reads the check run with gh when it's signed in.
@@ -35,9 +38,16 @@ die() {
   exit 2
 }
 
-no_walkthrough() {
+# Not there yet: the video or the review may still come.
+not_yet() {
   echo "$*" >&2
   exit 1
+}
+
+# Nothing more is coming, so there is nothing to wait for or run again: not a failure.
+finished() {
+  echo "$*" >&2
+  exit 0
 }
 
 watch=false
@@ -137,9 +147,9 @@ link_from_status() {
     queued) not_ready_reason="queued: Softlight hasn't started on this pull request yet" ;;
     indexing) not_ready_reason="indexing: Softlight is indexing the repository first" ;;
     running) not_ready_reason="running: the review is running and the video isn't published yet" ;;
-    video_only) no_walkthrough "video_only: the pull request plays a video in its description but has no share page" ;;
-    merged) no_walkthrough "merged: the pull request merged before the video finished recording, so there is no walkthrough" ;;
-    none) no_walkthrough "none: Softlight didn't film this pull request" ;;
+    video_only) finished "video_only: the pull request plays a video in its description but has no share page" ;;
+    merged) finished "merged: the pull request merged before the video finished recording, so there is no walkthrough" ;;
+    none) finished "none: Softlight didn't film this pull request" ;;
     *)
       [[ $(curl --silent --max-time 30 --output /dev/null --write-out '%{http_code}' "${WAITING_PAGE_URL}") != 404 ]] \
         || die "${NOT_VISIBLE}"
@@ -154,8 +164,8 @@ not_ready_reason=""
 deadline=$((SECONDS + wait_seconds))
 until link_from_check_run || link_from_status; do
   if ((SECONDS + POLL_SECONDS > deadline)); then
-    ((wait_seconds == 0)) || no_walkthrough "${not_ready_reason}; still not published after ${wait_seconds}s, run this again later"
-    no_walkthrough "${not_ready_reason}; run this again with --wait to wait for the video"
+    ((wait_seconds == 0)) || not_yet "${not_ready_reason}; still not published after ${wait_seconds}s, so stop here: Softlight may not film this pull request"
+    not_yet "${not_ready_reason}; run this again with --wait to wait for the video"
   fi
   sleep "${POLL_SECONDS}"
 done
@@ -375,8 +385,9 @@ while :; do
     run_concluded=true
   fi
 
-  if [[ ${state} == ready && ${title} != *Superseded* ]] && ${run_concluded} && ! ${newer_push_pending} \
-    && ((failed_page_reads == 0)) && { ! ${still_running} || ${pr_finished}; }; then
+  # A merged or closed pull request ends the watch at once, whatever the review is still doing.
+  if ${pr_finished} || { [[ ${state} == ready && ${title} != *Superseded* ]] && ${run_concluded} \
+    && ! ${newer_push_pending} && ((failed_page_reads == 0)) && ! ${still_running}; }; then
     case "${issues}" in
       0) summary="no issues found" ;;
       1) summary="1 issue found" ;;
@@ -384,26 +395,24 @@ while :; do
     esac
     tally="${passed} of $((passed + issues)) checks passed"
     ((not_offered == 0)) || tally+=" (${not_offered} not offered on a device, counted as passed)"
-    so_far="${summary} before then, ${tally}"
+    so_far="${summary} in the $((passed + issues)) checks that finished"
 
     if [[ ${title} == *Waiting* ]]; then
-      no_walkthrough "stopped: Softlight is waiting until the pull request is ready for review"
-    elif [[ ${title} == *Interrupted* && ${pr_state} == merged ]]; then
-      no_walkthrough "stopped: the pull request merged before the checks finished; ${so_far}"
+      finished "stopped: Softlight is waiting until the pull request is ready for review"
+    elif ${pr_finished} && { ${still_running} || ! ${run_concluded} || [[ ${title} == *Interrupted* ]]; }; then
+      finished "stopped: the pull request ${pr_state} before the checks finished; ${so_far}"
     elif [[ ${title} == *Interrupted* ]]; then
-      no_walkthrough "stopped: Softlight was interrupted before the checks finished; ${so_far}"
+      finished "stopped: Softlight was interrupted before the checks finished; ${so_far}"
     elif [[ -n ${conclusion} && ${conclusion} != success && ${conclusion} != neutral ]] \
       && [[ ! ${title} =~ Complete|Not\ Needed|Up\ to\ Date ]]; then
-      no_walkthrough "stopped: ${title:-Softlight stopped before the checks finished}; ${so_far}"
-    elif ${still_running}; then
-      no_walkthrough "stopped: the pull request ${pr_state} before the checks finished; ${so_far}"
+      finished "stopped: ${title:-Softlight stopped before the checks finished}; ${so_far}"
     fi
     echo "complete: ${summary}, ${tally}${commit:+ (on ${commit})}"
     exit 0
   fi
 
   if ((SECONDS + POLL_SECONDS > deadline)); then
-    no_walkthrough "running: the review is still running after ${wait_seconds}s; run this again with --watch to keep watching"
+    not_yet "running: the review is still running after ${wait_seconds}s, so stop here unless you're asked to keep watching"
   fi
   sleep "${POLL_SECONDS}"
 done
