@@ -34,9 +34,9 @@ instructions file, so add this line to `CLAUDE.md` or `AGENTS.md` (whichever you
 have the walkthrough link and Softlight's findings show up in the terminal every time:
 
 ```markdown
-After you open or push to a pull request, always use the `softlight-walkthrough` skill: send the
-Softlight walkthrough link and report what Softlight finds. Run it in the background and never wait
-on it.
+After you open, push to, or mark ready a pull request, always use the `softlight-walkthrough` skill
+and follow it. It works in the background: never hold your turn, a merge or other work for
+Softlight.
 ```
 
 ## Using a skill

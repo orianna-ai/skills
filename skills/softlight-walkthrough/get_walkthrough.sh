@@ -16,11 +16,12 @@
 # A bare number is read against the checkout's origin remote.
 #
 # Exit status:
-#   0  the link is on stdout (with --watch: the review completed), or nothing more is coming:
-#      no link (with --watch: no complete: line) and a closing "<state>: <why>" line, with state
-#      one of none, merged, video_only or stopped
+#   0  the link is on stdout (with --watch: the review completed), or nothing more is coming for
+#      now: no link (with --watch: no complete: line) and a closing "<state>: <why>" line, with
+#      state one of none, waiting (a draft), merged, video_only or stopped
 #   1  not there yet; the closing line's state is one of queued, indexing, running or unknown
-#   2  bad input, a pull request Softlight can't see, or Softlight unreachable; stderr says which
+#   2  bad input, a pull request Softlight can't see, or Softlight unreachable; the closing line is
+#      "error: <why>"
 #
 # The closing line is on stderr, or with --watch on stdout after the event lines.
 #
@@ -34,15 +35,17 @@ readonly POLL_SECONDS=20
 readonly MAX_FAILED_PAGE_READS=5
 readonly FIELD_SEPARATOR=$'\037'
 
-die() {
-  echo "$*" >&2
-  exit 2
-}
+watch=false
 
 # A closing "<state>: <why>" line. With --watch it is one more event on stdout, where a reader of
 # the printed lines sees it; otherwise it goes to stderr, so stdout only ever holds the link.
 closing_line() {
   if ${watch}; then echo "$*"; else echo "$*" >&2; fi
+}
+
+die() {
+  closing_line "error: $*"
+  exit 2
 }
 
 # Not there yet: the video or the review may still come.
@@ -57,7 +60,6 @@ finished() {
   exit 0
 }
 
-watch=false
 wait_seconds=0
 case "${1:-}" in
   -h | --help)
@@ -133,8 +135,12 @@ link_from_check_run() {
 link_from_status() {
   local response http_code body parsed state
 
-  response="$(curl --silent --show-error --max-time 30 --retry 2 --write-out '\n%{http_code}' "${STATUS_URL}")" \
-    || die "could not reach ${STATUS_URL}"
+  # While polling, one failed request isn't the end: say so and try again on the next round.
+  if ! response="$(curl --silent --show-error --max-time 30 --retry 2 --write-out '\n%{http_code}' "${STATUS_URL}")"; then
+    ((wait_seconds > 0)) || die "could not reach ${STATUS_URL}"
+    not_ready_reason="unknown: could not reach Softlight"
+    return 1
+  fi
   http_code="${response##*$'\n'}"
   body="${response%$'\n'*}"
 
@@ -142,7 +148,11 @@ link_from_status() {
     200) ;;
     3?? | 401) die "Softlight keeps ${owner}/${repo} behind sign-in, so its walkthrough link can't be looked up from here" ;;
     404) die "${NOT_VISIBLE}" ;;
-    *) die "${STATUS_URL} answered HTTP ${http_code}: ${body:0:300}" ;;
+    *)
+      ((wait_seconds > 0)) || die "${STATUS_URL} answered HTTP ${http_code}: ${body:0:300}"
+      not_ready_reason="unknown: Softlight answered HTTP ${http_code}"
+      return 1
+      ;;
   esac
 
   parsed="$(jq -r '[.state // "unknown", .url // ""] | @tsv' <<<"${body}" 2>/dev/null)" \
@@ -160,7 +170,7 @@ link_from_status() {
     *)
       [[ $(curl --silent --max-time 30 --output /dev/null --write-out '%{http_code}' "${WAITING_PAGE_URL}") != 404 ]] \
         || die "${NOT_VISIBLE}"
-      not_ready_reason="${state}: Softlight couldn't say just now"
+      not_ready_reason="unknown: Softlight couldn't say just now (state ${state})"
       ;;
   esac
   return 1
@@ -172,7 +182,7 @@ deadline=$((SECONDS + wait_seconds))
 until link_from_check_run || link_from_status; do
   if ((SECONDS + POLL_SECONDS > deadline)); then
     ((wait_seconds == 0)) || not_yet "${not_ready_reason}; still not published after ${wait_seconds}s, and Softlight may not film this pull request"
-    not_yet "${not_ready_reason}; run this again with --wait to wait for the video"
+    not_yet "${not_ready_reason}; not published yet"
   fi
   sleep "${POLL_SECONDS}"
 done
@@ -401,13 +411,14 @@ while :; do
     esac
     tally="${passed} of $((passed + issues)) checks passed"
     ((not_offered == 0)) || tally+=" (${not_offered} not offered on a device, counted as passed)"
-    case "$((passed + issues))" in
-      1) so_far="${summary} in the 1 check that finished" ;;
-      *) so_far="${summary} in the $((passed + issues)) checks that finished" ;;
-    esac
+    if ((passed + issues == 0)); then
+      so_far="no check had finished"
+    else
+      so_far="${summary}; ${tally} so far"
+    fi
 
     if [[ ${title} == *Waiting* ]]; then
-      finished "stopped: Softlight is waiting until the pull request is ready for review"
+      finished "waiting: Softlight reviews this pull request once it is marked ready for review"
     elif [[ ${title} == *Interrupted* && ${pr_state} == merged ]]; then
       finished "stopped: the pull request merged before the checks finished; ${so_far}"
     elif [[ ${title} == *Interrupted* ]]; then
