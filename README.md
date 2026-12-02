@@ -27,20 +27,6 @@ Skills install into your project by default (for Claude Code, `.claude/skills/`)
 them and everyone working in the repository gets them. Add `-g` to install for your user instead.
 Run `npx skills update` to pull in new versions.
 
-## Make it run on every pull request
-
-An agent matches a skill by its description, and it can miss. Agents always read the repository's
-instructions file, so add this line to `CLAUDE.md` or `AGENTS.md` (whichever your agents read) to
-have the walkthrough link and Softlight's findings show up in the terminal every time:
-
-```markdown
-After you open, push to, or mark ready a pull request, always use the `softlight-walkthrough` skill
-and follow it. It works in the background: never hold your turn, a merge or other work for
-Softlight.
-```
-
-## Using a skill
-
 Your agent picks up a skill in its next session and uses it whenever a request matches the skill's
 description. In Claude Code, you can also run a skill yourself as a slash command
 (`/softlight-walkthrough`).
